@@ -28,57 +28,58 @@ jobs:
       - name: Extract Original Project ZIP
         run: |
           ZIP_FILE="IceFishingPredictor_Complete_Android_Project-1.zip"
-
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Original project ZIP not found: $ZIP_FILE"
-            ls -la
+            echo "ERROR: Original project ZIP not found"
             exit 1
           fi
 
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
-
           SETTINGS_FILE=$(find extracted \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Gradle settings file not found in original ZIP"
+            echo "ERROR: Gradle settings file not found in ZIP"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-
           if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: app Gradle build file not found in $PROJECT_DIR"
+            echo "ERROR: app Gradle build file not found"
             exit 1
           fi
-
           if [ ! -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" ]; then
-            echo "ERROR: AndroidManifest.xml not found"
+            echo "ERROR: app AndroidManifest.xml not found"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "APK_PATH=$PROJECT_DIR/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_ENV"
-          echo "Project directory: $PROJECT_DIR"
 
-      - name: Align Kotlin Standard Library Versions
+      - name: Apply Current Predictor Sources
+        run: |
+          JAVA_DIR="$PROJECT_DIR/app/src/main/java/com/icefishing/predictor"
+          mkdir -p "$JAVA_DIR"
+          for FILE in MainActivity.java FloatingOverlayService.java OverlayHolder.java ResultClassifier.java ResultStore.java ScreenCaptureService.java WheelAnalyzer.java WheelCalibration.java; do
+            if [ ! -f "$FILE" ]; then
+              echo "Missing repository source: $FILE"
+              exit 1
+            fi
+            cp "$FILE" "$JAVA_DIR/$FILE"
+          done
+          cp AndroidManifest.xml "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          echo "Current repository Java sources and manifest copied into the original ZIP project."
+
+      - name: Remove Kotlin Duplicate JDK Modules
         run: |
           FILE="$PROJECT_DIR/app/build.gradle"
-          if [ ! -f "$FILE" ]; then
-            FILE="$PROJECT_DIR/app/build.gradle.kts"
-          fi
-
+          if [ ! -f "$FILE" ]; then FILE="$PROJECT_DIR/app/build.gradle.kts"; fi
           cat >> "$FILE" <<'GRADLE'
 
-          // Keep Kotlin standard-library modules on one version to avoid
-          // duplicate classes from mixed kotlin-stdlib versions.
+          // kotlin-stdlib already contains the JDK 7/8 classes in current versions.
+          // Exclude old split artifacts that cause duplicate-class build failures.
           configurations.configureEach {
-              resolutionStrategy.eachDependency { details ->
-                  if (details.requested.group == "org.jetbrains.kotlin" &&
-                      details.requested.name.startsWith("kotlin-stdlib")) {
-                      details.useVersion("1.8.22")
-                  }
-              }
+              exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
+              exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
           }
           GRADLE
 
