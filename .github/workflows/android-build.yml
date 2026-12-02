@@ -17,12 +17,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,9 +25,10 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses || true
+        with:
+          accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+          packages: ''
 
       - name: Install Android SDK packages
         run: |
@@ -41,18 +37,22 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Install dependencies
-        run: npm install
+      - name: Extract Android project
+        run: |
+          mkdir -p extracted
+          unzip -q IceFishingPredictor_Complete_Android_Project-1.zip -d extracted
 
-      - name: Build web application
-        run: npm run build
+          PROJECT_DIR="extracted/IceFishingPredictor_Android"
 
-      - name: Sync Capacitor Android
-        run: npx cap sync android
+          if [ ! -f "$PROJECT_DIR/gradlew" ]; then
+            echo "ERROR: Gradle wrapper not found in $PROJECT_DIR"
+            find extracted -maxdepth 4 -type f -name gradlew
+            exit 1
+          fi
 
       - name: Build debug APK
         run: |
-          cd android
+          cd extracted/IceFishingPredictor_Android
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
 
@@ -60,5 +60,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Ice-Fishing-Predictor-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: extracted/IceFishingPredictor_Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
