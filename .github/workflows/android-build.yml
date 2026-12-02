@@ -31,7 +31,6 @@ jobs:
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ERROR: Original project ZIP not found: $ZIP_FILE"
-            echo "Files in repository root:"
             ls -la
             exit 1
           fi
@@ -39,29 +38,49 @@ jobs:
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
-          SETTINGS_FILE=$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1)
+          SETTINGS_FILE=$(find extracted \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: settings.gradle or settings.gradle.kts not found in original ZIP"
-            find extracted -maxdepth 3 -type f | head -n 100
+            echo "ERROR: Gradle settings file not found in original ZIP"
             exit 1
           fi
 
           PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
 
           if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: app/build.gradle or app/build.gradle.kts not found in $PROJECT_DIR"
+            echo "ERROR: app Gradle build file not found in $PROJECT_DIR"
             exit 1
           fi
 
           if [ ! -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" ]; then
-            echo "ERROR: AndroidManifest.xml not found in app/src/main"
+            echo "ERROR: AndroidManifest.xml not found"
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "APK_PATH=$PROJECT_DIR/app/build/outputs/apk/debug/*.apk" >> "$GITHUB_ENV"
           echo "Project directory: $PROJECT_DIR"
+
+      - name: Align Kotlin Standard Library Versions
+        run: |
+          FILE="$PROJECT_DIR/app/build.gradle"
+          if [ ! -f "$FILE" ]; then
+            FILE="$PROJECT_DIR/app/build.gradle.kts"
+          fi
+
+          cat >> "$FILE" <<'GRADLE'
+
+          // Keep Kotlin standard-library modules on one version to avoid
+          // duplicate classes from mixed kotlin-stdlib versions.
+          configurations.configureEach {
+              resolutionStrategy.eachDependency { details ->
+                  if (details.requested.group == "org.jetbrains.kotlin" &&
+                      details.requested.name.startsWith("kotlin-stdlib")) {
+                      details.useVersion("1.8.22")
+                  }
+              }
+          }
+          GRADLE
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -79,3 +98,4 @@ jobs:
           name: IceFishingPredictor-APK
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
+          
